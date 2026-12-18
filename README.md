@@ -7,7 +7,7 @@
 
 ## 本機開發
 
-需要 Node.js 22 以上、[Firebase CLI](https://firebase.google.com/docs/cli)，以及 Java 21 以上（模擬器需要）。
+需要 Node.js 22 以上、[Firebase CLI](https://firebase.google.com/docs/cli)，以及 Java 25 以上（最新版 Firebase CLI 的模擬器需要）。
 
 ```sh
 npm install
