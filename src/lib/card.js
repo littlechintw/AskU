@@ -1,5 +1,5 @@
 // 在瀏覽器端把問答畫成 PNG，不需要任何雲端儲存。
-import { getTheme } from './themes.js'
+import { getTheme, decorGlyphs, decorOpacity, DECOR_TILE, DECOR_SPOTS, EMOJI_FONT } from './themes.js'
 
 export const FORMATS = {
   story: { name: 'IG 限動 9:16', width: 1080, height: 1920 },
@@ -48,6 +48,43 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath()
 }
 
+// 和網頁背景相同的圖案磁磚，放大後鋪滿整張圖。
+function drawDecor(ctx, theme, width, height) {
+  const glyphs = decorGlyphs(theme)
+  if (!glyphs.length) return
+  const scale = 1.8
+  const tile = DECOR_TILE * scale
+  ctx.save()
+  ctx.globalAlpha = decorOpacity(theme)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = '#000'
+  for (let ty = 0; ty < height; ty += tile) {
+    for (let tx = 0; tx < width; tx += tile) {
+      DECOR_SPOTS.forEach((spot, i) => {
+        ctx.save()
+        ctx.translate(tx + spot.x * scale, ty + spot.y * scale)
+        ctx.rotate((spot.rotate * Math.PI) / 180)
+        ctx.font = `${spot.size * scale}px ${EMOJI_FONT}`
+        ctx.fillText(glyphs[i % glyphs.length], 0, 0)
+        ctx.restore()
+      })
+    }
+  }
+  ctx.restore()
+}
+
+// 壓在背景圖案上的文字先描一圈底色，避免和圖案混在一起。
+function haloText(ctx, text, x, y, haloColor) {
+  ctx.save()
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = 14
+  ctx.strokeStyle = haloColor
+  ctx.strokeText(text, x, y)
+  ctx.restore()
+  ctx.fillText(text, x, y)
+}
+
 function layout(ctx, { question, answer, width, scale }) {
   const margin = 96
   const pad = 64 * scale
@@ -81,8 +118,12 @@ export function drawCard(canvas, { question, answer = '', themeId, format = 'sto
   canvas.height = height
   const ctx = canvas.getContext('2d')
 
-  ctx.fillStyle = theme.bg
+  const background = ctx.createLinearGradient(0, 0, width, height)
+  background.addColorStop(0, theme.bg)
+  background.addColorStop(1, theme.bg2)
+  ctx.fillStyle = background
   ctx.fillRect(0, 0, width, height)
+  drawDecor(ctx, theme, width, height)
 
   // 內容太長就逐步縮小字級，直到放得進安全範圍。
   const available = height - 2 * (format === 'story' ? 260 : 140)
@@ -132,7 +173,7 @@ export function drawCard(canvas, { question, answer = '', themeId, format = 'sto
     ctx.font = `500 ${l.aSize}px ${FONT}`
     ty = y + l.cardHeight + l.gap + l.aLineHeight / 2
     for (const line of l.aLines) {
-      ctx.fillText(line, width / 2, ty)
+      haloText(ctx, line, width / 2, ty, theme.bg2)
       ty += l.aLineHeight
     }
   }
@@ -140,7 +181,7 @@ export function drawCard(canvas, { question, answer = '', themeId, format = 'sto
   if (label) {
     ctx.fillStyle = theme.muted
     ctx.font = `500 30px ${FONT}`
-    ctx.fillText(label, width / 2, height - (format === 'story' ? 150 : 70))
+    haloText(ctx, label, width / 2, height - (format === 'story' ? 150 : 70), theme.bg2)
   }
 }
 

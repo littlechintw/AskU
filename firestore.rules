@@ -25,7 +25,12 @@ service cloud.firestore {
     }
 
     function validStyle(s) {
-      return s in ['paper', 'mint', 'night'];
+      return s in [
+        'paper', 'mint', 'sakura', 'ocean', 'lavender',
+        'sunset', 'night', 'forest', 'mono', 'emoji_hearthands',
+        'emoji_hearteyes', 'emoji_cry', 'emoji_peek', 'emoji_joy', 'emoji_heart',
+        'emoji_sweat', 'emoji_love', 'emoji_hot'
+      ];
     }
 
     function validHandle(h) {

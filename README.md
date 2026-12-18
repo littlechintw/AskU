@@ -22,7 +22,7 @@ npm run dev         # 終端機二：啟動網站 http://localhost:5173
 ## 測試
 
 ```sh
-npm test             # 來源分類，可離線執行
+npm test             # 來源分類與風格清單，可離線執行
 npm run test:rules   # Firestore 安全規則，會自動啟動模擬器
 ```
 
@@ -80,6 +80,7 @@ JSON 金鑰等同專案的部署權限，不要放進儲存庫。
 | `src/views/Admin.vue` | 後台 `/admin` |
 | `src/lib/sources.js` | 來源分類（`?src=` → 跳轉來源 → Instagram App 線索） |
 | `src/lib/card.js` | 以 canvas 繪製問答圖片 |
-| `src/lib/themes.js` | 風格配色，需與 `firestore.rules` 的 `validStyle` 一致 |
+| `src/lib/themes.js` | 風格配色與背景圖案；新增風格時要同步加進 `firestore.rules` 的 `validStyle` |
+| `src/components/Backdrop.vue` | 循環捲動的背景圖案 |
 | `firestore.rules` | 安全規則，所有權限都在這裡把關 |
 | `tests/` | 來源分類與安全規則測試 |

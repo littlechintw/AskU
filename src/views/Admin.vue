@@ -9,6 +9,7 @@ import { auth, signInWithGoogle, logOut, onAuthStateChanged } from '../auth.js'
 import { SOURCE_LABELS, isGuessed } from '../lib/sources.js'
 import { THEMES, DEFAULT_THEME, themeVars } from '../lib/themes.js'
 import { FORMATS, drawCard, downloadCanvas } from '../lib/card.js'
+import Backdrop from '../components/Backdrop.vue'
 
 const PAGE_SIZE = 20
 const TABS = [
@@ -304,6 +305,7 @@ async function loadStats() {
 
 <template>
   <main class="page" :style="themeVars(phase === 'ready' ? settings.style : DEFAULT_THEME)">
+    <Backdrop :theme="phase === 'ready' ? settings.style : DEFAULT_THEME" />
     <div class="wrap wide">
       <div class="row between">
         <h1 style="margin: 8px 0">後台</h1>
@@ -313,7 +315,9 @@ async function loadStats() {
         </div>
       </div>
 
-      <p v-if="notice" class="badge" role="status">{{ notice }}</p>
+      <Transition name="toast">
+        <p v-if="notice" class="toast" role="status">{{ notice }}</p>
+      </Transition>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
 
       <p v-if="phase === 'loading'" class="muted">載入中…</p>
@@ -380,45 +384,51 @@ async function loadStats() {
           </div>
         </section>
 
-        <section v-if="imageFor" class="card">
-          <div class="row between">
-            <h2 style="margin: 0">製作圖片</h2>
-            <button class="small" @click="imageFor = null">關閉</button>
-          </div>
-          <div class="row" style="margin-top: 12px">
-            <button
-              v-for="(f, id) in FORMATS" :key="id" class="small"
-              :class="{ active: imageOptions.format === id }" @click="imageOptions.format = id"
-            >{{ f.name }}</button>
-            <select v-model="imageOptions.themeId" style="width: auto" aria-label="圖片風格">
-              <option v-for="t in THEMES" :key="t.id" :value="t.id">{{ t.name }}</option>
-            </select>
-            <label style="margin: 0"><input v-model="imageOptions.withAnswer" type="checkbox" /> 包含回覆</label>
-          </div>
-          <canvas ref="canvas" class="preview"></canvas>
-          <div class="center"><button class="primary" @click="download">下載 PNG</button></div>
-        </section>
+        <Transition name="panel">
+          <section v-if="imageFor" class="card">
+            <div class="row between">
+              <h2 style="margin: 0">製作圖片</h2>
+              <button class="small" @click="imageFor = null">關閉</button>
+            </div>
+            <div class="row" style="margin-top: 12px">
+              <button
+                v-for="(f, id) in FORMATS" :key="id" class="small"
+                :class="{ active: imageOptions.format === id }" @click="imageOptions.format = id"
+              >{{ f.name }}</button>
+              <select v-model="imageOptions.themeId" style="width: auto" aria-label="圖片風格">
+                <option v-for="t in THEMES" :key="t.id" :value="t.id">{{ t.name }}</option>
+              </select>
+              <label style="margin: 0"><input v-model="imageOptions.withAnswer" type="checkbox" /> 包含回覆</label>
+            </div>
+            <canvas ref="canvas" class="preview"></canvas>
+            <div class="center"><button class="primary" @click="download">下載 PNG</button></div>
+          </section>
+        </Transition>
 
         <div class="row" style="margin-top: 24px">
           <button v-for="t in TABS" :key="t.id" :class="{ active: tab === t.id }" @click="switchTab(t.id)">{{ t.name }}</button>
         </div>
 
-        <article v-for="q in questions" :key="q.id" class="card">
-          <div class="row between">
-            <span class="badge">{{ SOURCE_LABELS[q.source] ?? q.source }}<template v-if="isGuessed(q)">（推測）</template></span>
-            <span class="muted">{{ formatTime(q.createdAt) }}</span>
-          </div>
-          <p class="question-text">{{ q.text }}</p>
-          <textarea v-model="q.draft" maxlength="2000" placeholder="寫下你的回覆…" aria-label="回覆" style="min-height: 80px"></textarea>
-          <div class="row" style="margin-top: 12px">
-            <button class="primary small" :disabled="q.busy || !q.draft.trim()" @click="saveAnswer(q)">儲存回覆</button>
-            <button class="small" @click="openImage(q)">製作圖片</button>
-            <span class="grow"></span>
-            <button v-if="q.status !== 'archived'" class="small" :disabled="q.busy" @click="setStatus(q, 'archived')">封存</button>
-            <button v-else class="small" :disabled="q.busy" @click="setStatus(q, q.answer ? 'answered' : 'new')">取消封存</button>
-            <button class="small danger" :disabled="q.busy" @click="remove(q)">刪除</button>
-          </div>
-        </article>
+        <TransitionGroup name="list" tag="div" class="list">
+          <article v-for="q in questions" :key="q.id" class="card">
+            <div class="row between">
+              <span class="badge">{{ SOURCE_LABELS[q.source] ?? q.source }}<template v-if="isGuessed(q)">（推測）</template></span>
+              <span class="muted">{{ formatTime(q.createdAt) }}</span>
+            </div>
+            <p class="question-text">{{ q.text }}</p>
+            <textarea v-model="q.draft" maxlength="2000" placeholder="寫下你的回覆…" aria-label="回覆" style="min-height: 80px"></textarea>
+            <div class="row" style="margin-top: 12px">
+              <button class="primary small" :disabled="q.busy || !q.draft.trim()" @click="saveAnswer(q)">
+                <span v-if="q.busy" class="spinner" aria-hidden="true"></span>儲存回覆
+              </button>
+              <button class="small" @click="openImage(q)">製作圖片</button>
+              <span class="grow"></span>
+              <button v-if="q.status !== 'archived'" class="small" :disabled="q.busy" @click="setStatus(q, 'archived')">封存</button>
+              <button v-else class="small" :disabled="q.busy" @click="setStatus(q, q.answer ? 'answered' : 'new')">取消封存</button>
+              <button class="small danger" :disabled="q.busy" @click="remove(q)">刪除</button>
+            </div>
+          </article>
+        </TransitionGroup>
 
         <p v-if="loadingQuestions" class="muted center">載入中…</p>
         <p v-else-if="!questions.length" class="muted center" style="margin-top: 24px">這裡還沒有題目。</p>
