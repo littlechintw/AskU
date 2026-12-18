@@ -1,0 +1,104 @@
+rules_version = '2';
+
+// 資料結構
+//   allowlist/{email}            允許開提問箱的名單，只能在 Firebase Console 手動維護
+//   handles/{handle}             { uid }，保證代號唯一，也是「代號 → 提問箱」的查表
+//   boxes/{uid}                  提問箱的公開資料（代號、標題、暱稱、預設風格）
+//   boxes/{uid}/questions/{id}   題目與回覆，只有箱主讀得到
+//
+// 想開放所有人註冊時，把 allowed() 改成直接回傳 signedIn() 即可。
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function allowed() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/allowlist/$(request.auth.token.email));
+    }
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function validStyle(s) {
+      return s in ['paper', 'mint', 'night'];
+    }
+
+    function validHandle(h) {
+      return h is string
+        && h.matches('^[a-z0-9_]{3,20}$')
+        && !(h in ['admin', 'assets', 'api', 'login', 'index']);
+    }
+
+    function validBox(d) {
+      return d.keys().hasOnly(['handle', 'title', 'ownerName', 'style', 'createdAt'])
+        && d.keys().hasAll(['handle', 'title', 'ownerName', 'style', 'createdAt'])
+        && d.title is string && d.title.size() <= 80
+        && d.ownerName is string && d.ownerName.size() <= 40
+        && validStyle(d.style);
+    }
+
+    match /allowlist/{email} {
+      // 只能查自己在不在名單上；寫入一律從 Console 進行。
+      allow get: if request.auth != null && request.auth.token.email == email;
+    }
+
+    match /handles/{handle} {
+      allow get: if true;
+      // 必須和 boxes/{uid} 在同一個批次寫入，且一人只能有一個代號。
+      // 沒有 update / delete 規則，所以代號一旦被用就搶不走。
+      allow create: if allowed()
+        && validHandle(handle)
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid
+        && !exists(/databases/$(database)/documents/boxes/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/boxes/$(request.auth.uid)).data.handle == handle;
+    }
+
+    match /boxes/{uid} {
+      // 只開放單筆讀取，避免被列舉出所有提問箱。
+      allow get: if true;
+
+      allow create: if allowed()
+        && isOwner(uid)
+        && validBox(request.resource.data)
+        && validHandle(request.resource.data.handle)
+        && request.resource.data.createdAt == request.time
+        && !exists(/databases/$(database)/documents/handles/$(request.resource.data.handle))
+        && getAfter(/databases/$(database)/documents/handles/$(request.resource.data.handle)).data.uid == uid;
+
+      allow update: if isOwner(uid)
+        && validBox(request.resource.data)
+        && request.resource.data.handle == resource.data.handle
+        && request.resource.data.createdAt == resource.data.createdAt;
+
+      match /questions/{questionId} {
+        // 任何人都能匿名發問，但欄位、長度、初始狀態都被鎖死。
+        allow create: if exists(/databases/$(database)/documents/boxes/$(uid))
+          && request.resource.data.keys().hasOnly(['text', 'style', 'source', 'sourceVia', 'status', 'createdAt'])
+          && request.resource.data.keys().hasAll(['text', 'style', 'source', 'sourceVia', 'status', 'createdAt'])
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1
+          && request.resource.data.text.size() <= 500
+          && validStyle(request.resource.data.style)
+          && request.resource.data.source in ['ig', 'igcf', 'x', 'direct', 'other']
+          && request.resource.data.sourceVia in ['param', 'referrer', 'ua', 'none']
+          && request.resource.data.status == 'new'
+          && request.resource.data.createdAt == request.time;
+
+        allow read, delete: if isOwner(uid);
+
+        // 箱主只能改狀態與回覆，不能改題目內容或來源。
+        allow update: if isOwner(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'answer', 'answeredAt'])
+          && request.resource.data.status in ['new', 'answered', 'archived']
+          && (!('answer' in request.resource.data)
+              || (request.resource.data.answer is string && request.resource.data.answer.size() <= 2000));
+      }
+    }
+  }
+}

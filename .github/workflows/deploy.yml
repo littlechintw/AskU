@@ -1,0 +1,79 @@
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm install -g firebase-tools
+      - run: npm test
+      - run: npm run test:rules
+
+  deploy:
+    # 只有推上 main 才部署；PR 只跑測試。
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install -g firebase-tools
+
+      - name: Check deploy settings were provided
+        env:
+          SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "${{ vars.VITE_FIREBASE_API_KEY }}" ] || [ -z "${{ vars.VITE_FIREBASE_PROJECT_ID }}" ]; then
+            echo "::error::缺少 VITE_FIREBASE_* 變數，請到 Settings → Secrets and variables → Actions → Variables 設定。"
+            exit 1
+          fi
+          if [ -z "$SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::缺少 FIREBASE_SERVICE_ACCOUNT secret。"
+            exit 1
+          fi
+
+      # VITE_* 會被打包進前端，本來就是公開值，所以放在 Variables 而不是 Secrets。
+      - name: Build
+        run: npm run build
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+          VITE_RECAPTCHA_SITE_KEY: ${{ vars.VITE_RECAPTCHA_SITE_KEY }}
+
+      - name: Deploy hosting, rules and indexes
+        env:
+          SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          key_file="$RUNNER_TEMP/firebase-key.json"
+          printf '%s' "$SERVICE_ACCOUNT_JSON" > "$key_file"
+          export GOOGLE_APPLICATION_CREDENTIALS="$key_file"
+          firebase deploy --only hosting,firestore --project "${{ vars.VITE_FIREBASE_PROJECT_ID }}" --non-interactive
+          rm -f "$key_file"
